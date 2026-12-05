@@ -1,0 +1,1051 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小日程 · 通知变提醒</title>
+<script src="https://fastly.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="https://fastly.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<style>
+*{box-sizing:border-box}
+:root{
+  --bg:#f7f5f1;--card:#fff;--ink:#2a2620;--sub:#857c70;--line:#e8e2d7;
+  --green:#2f6b5e;--green-2:#245449;--green-3:#3c7f70;--soft:#e9f1ee;
+  --orange:#d0803f;--orange-soft:#fdf0e4;--red:#b9544b;--red-soft:#fdeaea;
+}
+body{
+  margin:0;padding:26px 18px 70px;background:var(--bg);color:var(--ink);
+  font-family:"PingFang SC","Microsoft YaHei","Hiragino Sans GB",system-ui,-apple-system,"Segoe UI",sans-serif;
+  font-size:14px;line-height:1.7;-webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1060px;margin:0 auto}
+
+/* ---------- 顶部 ---------- */
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:12px}
+.mark{width:46px;height:46px;border-radius:14px;background:linear-gradient(145deg,#3c7f70,#2b5f54);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;box-shadow:0 4px 14px rgba(47,107,94,.24)}
+h1{font-size:20px;margin:0;letter-spacing:.5px}
+.sub{font-size:12.5px;color:var(--sub);margin:1px 0 0}
+
+/* ---------- 布局 ---------- */
+.grid{display:grid;grid-template-columns:1.04fr .96fr;gap:16px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px 22px;margin-bottom:16px;box-shadow:0 2px 12px rgba(70,58,35,.045)}
+.card h2{font-size:14.5px;margin:0 0 14px;display:flex;align-items:center;gap:8px;font-weight:600;letter-spacing:.3px}
+.step{display:inline-flex;width:22px;height:22px;border-radius:50%;background:var(--soft);color:var(--green);font-size:12px;align-items:center;justify-content:center;font-weight:700;flex:0 0 auto}
+
+/* ---------- 控件 ---------- */
+textarea,input[type=text],input[type=datetime-local],select{
+  width:100%;font:inherit;color:inherit;background:#fbfaf8;border:1px solid var(--line);
+  border-radius:12px;padding:11px 13px;outline:none;transition:.15s;
+}
+textarea{min-height:124px;resize:vertical;line-height:1.78;font-size:13.5px}
+textarea::placeholder{color:#b6ada0}
+textarea:focus,input:focus,select:focus{border-color:var(--green);background:#fff;box-shadow:0 0 0 3px rgba(47,107,94,.09)}
+select{cursor:pointer;appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'><path d='M2 4l4 4 4-4' fill='none' stroke='%23857c70' stroke-width='1.6'/></svg>");background-repeat:no-repeat;background-position:right 13px center;padding-right:34px}
+input[type=datetime-local]{font-variant-numeric:tabular-nums}
+
+.field{margin-bottom:13px}
+.flabel{display:block;font-size:12.5px;color:var(--sub);margin-bottom:6px}
+
+.btn{font:inherit;font-size:13.5px;border-radius:11px;padding:9px 15px;cursor:pointer;border:1px solid transparent;transition:.15s;display:inline-flex;align-items:center;gap:6px;line-height:1.4}
+.btn.primary{background:var(--green);color:#fff;box-shadow:0 2px 8px rgba(47,107,94,.18)}
+.btn.primary:hover{background:var(--green-2)}
+.btn.primary:active{transform:translateY(1px)}
+.btn.ghost{background:#fff;border-color:var(--line);color:var(--ink)}
+.btn.ghost:hover{border-color:var(--green);color:var(--green)}
+.btn.tiny{padding:5px 10px;font-size:12px;border-radius:9px}
+.btn.wide{width:100%;justify-content:center;padding:11px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:6px;margin:0;padding:7px 12px;border:1px solid var(--line);border-radius:10px;background:#fbfaf8;font-size:12.8px;color:var(--ink);cursor:pointer;user-select:none;line-height:1.5}
+.chip input{width:auto;margin:0;accent-color:var(--green);cursor:pointer}
+.chip:has(input:checked){border-color:var(--green);background:var(--soft);color:var(--green-2);font-weight:500}
+
+/* ---------- 解析结果 ---------- */
+.result{margin-top:14px;padding:12px 14px;border-radius:12px;background:#f3f8f6;border:1px dashed #cfe1da;font-size:12.5px;line-height:1.95;display:none}
+.result.on{display:block}
+.result .ok{color:var(--green-2)}
+.result .warn{color:#a8681f}
+.result .line{display:flex;gap:6px}
+.result .k{color:var(--sub);flex:0 0 auto}
+
+.status{font-size:12.5px;color:var(--sub);margin:10px 0 0;min-height:18px;line-height:1.6}
+.status.err{color:var(--red)}
+
+/* ---------- 日程列表 ---------- */
+.item{display:flex;gap:13px;padding:13px 14px;border:1px solid var(--line);border-radius:14px;background:#fcfbf9;margin-bottom:9px;transition:.15s}
+.item:hover{border-color:#dbd3c4;background:#fff}
+.item.past{opacity:.52}
+.item.past .ttl{text-decoration:line-through;text-decoration-color:#c9bfb0}
+.when{min-width:60px;text-align:center;padding-right:12px;border-right:1px dashed var(--line);flex:0 0 auto}
+.when .d{font-size:11.5px;color:var(--sub);letter-spacing:.4px}
+.when .t{font-size:16.5px;font-weight:700;color:var(--green);line-height:1.25;font-variant-numeric:tabular-nums}
+.when .w{font-size:11px;color:var(--sub)}
+.body{flex:1;min-width:0}
+.ttl{font-size:14.5px;font-weight:600;margin:0 0 3px;display:flex;align-items:center;gap:7px;flex-wrap:wrap;word-break:break-word}
+.meta{font-size:11.8px;color:var(--sub);word-break:break-word}
+.badge{font-size:11px;font-weight:500;padding:1px 8px;border-radius:20px;background:var(--orange-soft);color:var(--orange);white-space:nowrap}
+.badge.now{background:var(--red-soft);color:var(--red)}
+.badge.done{background:#eee;color:#999}
+.acts{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+
+.empty{text-align:center;padding:36px 10px;color:var(--sub);font-size:13px}
+.empty .big{font-size:34px;display:block;margin-bottom:6px;opacity:.7}
+
+/* ---------- 弹窗 / 提示 ---------- */
+.alarm-mask{position:fixed;inset:0;background:rgba(30,26,20,.55);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;z-index:80;padding:20px}
+.alarm-mask[hidden]{display:none}
+.alarm-card{background:#fff;border-radius:22px;padding:26px;max-width:420px;width:100%;box-shadow:0 20px 50px rgba(0,0,0,.26);animation:pop .28s ease}
+@keyframes pop{from{transform:translateY(14px) scale(.97);opacity:0}to{transform:none;opacity:1}}
+.alarm-tag{display:inline-block;font-size:11px;letter-spacing:2px;color:#fff;background:var(--orange);padding:3px 10px;border-radius:20px;margin-bottom:14px}
+.alarm-title{font-size:21px;font-weight:700;line-height:1.45;margin:0 0 8px;word-break:break-word}
+.alarm-meta{color:var(--sub);font-size:13px;margin:0 0 20px}
+.alarm-acts{display:flex;gap:8px;flex-wrap:wrap}
+
+.toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(10px);background:#2f2a22;color:#fff;padding:10px 18px;border-radius:24px;font-size:13px;opacity:0;pointer-events:none;transition:.25s;z-index:90;max-width:80vw;text-align:center}
+.toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ---------- 说明 ---------- */
+.tips ul{margin:0;padding-left:18px;color:#5d564a;font-size:12.8px;line-height:1.95}
+.tips li{margin-bottom:4px}
+.tips .hl{color:var(--green-2);font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- ===== 顶部 ===== -->
+  <div class="top">
+    <div class="brand">
+      <div class="mark">⏰</div>
+      <div>
+        <h1>小日程</h1>
+        <p class="sub">把群里的通知粘进来，自动变成到点就响的提醒</p>
+      </div>
+    </div>
+    <button class="btn ghost tiny" id="btnPermission">开启系统通知</button>
+  </div>
+
+  <div class="grid">
+    <!-- ===== 左列 ===== -->
+    <div>
+      <!-- 1. 输入 -->
+      <section class="card">
+        <h2><span class="step">1</span>粘贴通知，或上传截图 / 文件</h2>
+        <textarea id="txtNotice" placeholder="把群里的通知粘贴到这里，例如：&#10;各位同学：本周五下午3点在博学楼302会议室召开寒假实习动员会，请提前10分钟签到。"></textarea>
+        <div class="row" style="margin-top:12px">
+          <button class="btn primary" id="btnExtract">识别时间地点</button>
+          <button class="btn ghost" id="btnPick">上传图片 / 文件</button>
+          <button class="btn ghost" id="btnClearText">清空</button>
+        </div>
+        <input type="file" id="fileInput" accept="image/*,.txt,.md,.csv,.docx,.pdf" multiple style="display:none">
+        <p class="status" id="status"></p>
+        <div class="result" id="parseResult"></div>
+      </section>
+
+      <!-- 2. 日程信息 -->
+      <section class="card">
+        <h2><span class="step">2</span>核对信息，再设提醒</h2>
+        <div class="field">
+          <span class="flabel">日程标题</span>
+          <input type="text" id="fTitle" placeholder="例如：寒假实习动员会">
+        </div>
+        <div class="field">
+          <span class="flabel">开始时间</span>
+          <input type="datetime-local" id="fTime">
+        </div>
+        <div class="field">
+          <span class="flabel">地点（可不填）</span>
+          <input type="text" id="fPlace" placeholder="例如：博学楼302会议室">
+        </div>
+        <div class="field">
+          <span class="flabel">提前多久提醒</span>
+          <select id="fLead">
+            <option value="0">准时（到点就提醒）</option>
+            <option value="5" selected>提前 5 分钟</option>
+            <option value="10">提前 10 分钟</option>
+            <option value="15">提前 15 分钟</option>
+            <option value="30">提前 30 分钟</option>
+            <option value="60">提前 1 小时</option>
+            <option value="1440">提前 1 天</option>
+          </select>
+        </div>
+        <div class="field">
+          <span class="flabel">提醒方式（可多选）</span>
+          <div class="chips">
+            <label class="chip"><input type="checkbox" id="mPopup" checked><span>页面弹窗</span></label>
+            <label class="chip"><input type="checkbox" id="mSound" checked><span>提示音</span></label>
+            <label class="chip"><input type="checkbox" id="mNotify" checked><span>系统通知</span></label>
+          </div>
+        </div>
+        <button class="btn primary wide" id="btnAdd" style="margin-top:6px">加入日程</button>
+      </section>
+    </div>
+
+    <!-- ===== 右列 ===== -->
+    <div>
+      <section class="card">
+        <h2>我的日程 <span id="listCount" style="font-weight:400;color:var(--sub);font-size:12px"></span></h2>
+        <div id="list"></div>
+        <div class="row" style="margin-top:6px">
+          <button class="btn ghost tiny" id="btnIcs">导出到手机日历</button>
+          <button class="btn ghost tiny" id="btnClearPast">清除已过期</button>
+        </div>
+      </section>
+
+      <section class="card tips">
+        <h2>怎么让它真的准时响</h2>
+        <ul>
+          <li>点右上角「开启系统通知」并允许，电脑右下角会弹出通知并响一声。</li>
+          <li>这个页面<span class="hl">要一直开着</span>（可以切到别的标签，但别关掉浏览器）。关掉页面就不会再提醒了。</li>
+          <li>最稳的做法：点「导出到手机日历」，把下载的 .ics 文件用微信发给自己，手机上点开导入，系统日历会准时响——<span class="hl">不受这个页面开关影响</span>。</li>
+          <li>日程只存在这台电脑的浏览器里，清理浏览器数据会丢，重要的建议导出一份日历备份。</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 提醒弹窗 ===== -->
+<div class="alarm-mask" id="alarmMask" hidden>
+  <div class="alarm-card">
+    <div class="alarm-tag">日程提醒</div>
+    <p class="alarm-title" id="alarmTitle"></p>
+    <p class="alarm-meta" id="alarmMeta"></p>
+    <div class="alarm-acts">
+      <button class="btn primary" id="alarmOk">知道了</button>
+      <button class="btn ghost" id="alarmSnooze5">5 分钟后</button>
+      <button class="btn ghost" id="alarmSnooze15">15 分钟后</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* =========================================================
+   小日程 · 单文件版
+   数据、解析、提醒、日历导出全部在本机完成
+   ========================================================= */
+
+const $ = s => document.querySelector(s);
+const pad2 = n => String(n).padStart(2, '0');
+const WEEK = ['周日','周一','周二','周三','周四','周五','周六'];
+const STORE_KEY = 'xiaoricheng.items.v1';
+
+function esc(s){
+  return String(s == null ? '' : s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+const uid = () => 'i' + Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+
+function toast(msg){
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('on');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(()=>t.classList.remove('on'), 2400);
+}
+function setStatus(msg, isErr){
+  const el = $('#status');
+  el.textContent = msg || '';
+  el.classList.toggle('err', !!isErr);
+}
+
+/* ---------------- 时间格式化 ---------------- */
+function fmtWhen(ts){
+  const d = new Date(ts);
+  return (d.getMonth()+1) + '月' + d.getDate() + '日 ' + WEEK[d.getDay()] + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+}
+function toLocalInput(ts){
+  const d = new Date(ts);
+  return d.getFullYear() + '-' + pad2(d.getMonth()+1) + '-' + pad2(d.getDate()) + 'T' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+}
+function countdown(ts){
+  const diff = ts - Date.now();
+  if(diff <= 0) return null;
+  const m = Math.floor(diff / 60000);
+  if(m < 1) return '马上';
+  if(m < 60) return m + ' 分钟后';
+  const h = Math.floor(diff / 3600000);
+  if(h < 24) return h + ' 小时后';
+  const d = Math.floor(diff / 86400000);
+  return d + ' 天后';
+}
+
+/* ---------------- 中文数字 ---------------- */
+const CN_DIGIT = {'零':0,'〇':0,'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9};
+
+function cnToInt(s){
+  if(!s) return null;
+  if(/^[0-9]+$/.test(s)) return parseInt(s, 10);
+  s = String(s).replace(/廿/g, '二十');
+  if(s.indexOf('十') > -1){
+    const parts = s.split('十');
+    const a = parts[0] ? CN_DIGIT[parts[0]] : 1;
+    const b = parts[1] ? CN_DIGIT[parts[1]] : 0;
+    if(a == null || b == null) return null;
+    return a * 10 + b;
+  }
+  if(s.length === 1 && CN_DIGIT[s] != null) return CN_DIGIT[s];
+  return null;
+}
+
+/* ---------------- 文本归一化 ---------------- */
+function normalize(raw){
+  let t = String(raw || '');
+  t = t.replace(/[\uFF01-\uFF5E]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0));
+  t = t.replace(/\u3000/g, ' ');
+  t = t.replace(/\r/g, '');
+  // 语音输入常把「19:30」的冒号识别成英文句点，"19.30"、"19。30"、"19、30" 一律按时间理解
+  t = t.replace(/(^|[^0-9A-Za-z.。、])(\d{1,2})\s*[.。、]\s*(\d{2})(?![0-9])/g, function(all, pre, h, mi){
+    const H = +h, M = +mi;
+    if(H > 23 || M > 59) return all;
+    return pre + h + ':' + mi;
+  });
+  t = t.replace(/[ \t]+/g, ' ');
+  return t;
+}
+
+/* ---------------- 日期识别 ---------------- */
+function findDate(text, now){
+  const base = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let m;
+
+  m = text.match(/(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/);
+  if(m) return { date: new Date(+m[1], +m[2]-1, +m[3]), label: m[0] };
+
+  m = text.match(/(\d{4})\s*[-\/.]\s*(\d{1,2})\s*[-\/.]\s*(\d{1,2})/);
+  if(m) return { date: new Date(+m[1], +m[2]-1, +m[3]), label: m[0] };
+
+  m = text.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/);
+  if(m){
+    let d = new Date(now.getFullYear(), +m[1]-1, +m[2]);
+    if((base - d) > 200 * 86400000) d = new Date(now.getFullYear()+1, +m[1]-1, +m[2]);
+    return { date: d, label: m[0] };
+  }
+
+  const rel = [['大后天',3],['后天',2],['明天',1],['明日',1],['今天',0],['今日',0]];
+  for(const pair of rel){
+    if(text.indexOf(pair[0]) > -1){
+      return { date: new Date(base.getTime() + pair[1] * 86400000), label: pair[0] };
+    }
+  }
+  if(text.indexOf('今晚') > -1) return { date: new Date(base.getTime()), label: '今晚' };
+  if(text.indexOf('今早') > -1) return { date: new Date(base.getTime()), label: '今早' };
+
+  m = text.match(/(下|这|本|上)?\s*(?:周|星期|礼拜)\s*([一二三四五六日天])/);
+  if(m){
+    const map = {'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'日':0,'天':0};
+    const target = map[m[2]];
+    const cur = base.getDay();
+    const curIdx = (cur + 6) % 7;
+    const tgtIdx = (target + 6) % 7;
+    let diff;
+    if(m[1] === '下') diff = (7 - curIdx) + tgtIdx;
+    else if(m[1] === '上') diff = tgtIdx - curIdx - 7;
+    else { diff = tgtIdx - curIdx; if(diff < 0) diff += 7; }
+    return { date: new Date(base.getTime() + diff * 86400000), label: m[0].replace(/\s/g,'') };
+  }
+  return null;
+}
+
+/* ---------------- 时间识别 ---------------- */
+const PERIOD_SRC = '(凌晨|清晨|早上|早晨|上午|中午|午后|下午|傍晚|晚上|晚间|夜里|今晚|今早)';
+
+function applyPeriod(hour, period){
+  if(!period) return hour;
+  if(/凌晨|清晨/.test(period)) return hour === 12 ? 0 : hour;
+  if(/早上|早晨|上午|今早/.test(period)) return hour;
+  if(/中午/.test(period)) return hour < 11 ? hour + 12 : hour;
+  if(/午后|下午|傍晚/.test(period)) return hour < 12 ? hour + 12 : hour;
+  if(/晚上|晚间|夜里|今晚/.test(period)) return hour < 12 ? hour + 12 : hour;
+  return hour;
+}
+
+function findTime(text){
+  const cands = [];
+  let m;
+
+  const re1 = /(\d{1,2}):(\d{2})/g;
+  while((m = re1.exec(text)) !== null){
+    cands.push({ idx: m.index, hour: +m[1], minute: +m[2], src: m[0] });
+  }
+
+  const re2 = /([0-9]{1,2}|[一二三四五六七八九十]{1,3})\s*点\s*(半|[0-9]{1,2}|[一二三四五六七八九十]{1,3})?\s*分?/g;
+  while((m = re2.exec(text)) !== null){
+    const h = cnToInt(m[1]);
+    if(h == null || h > 23) continue;
+    let mi = 0;
+    if(m[2] === '半') mi = 30;
+    else if(m[2]){ const v = cnToInt(m[2]); if(v != null) mi = v; }
+    if(mi > 59) continue;
+    cands.push({ idx: m.index, hour: h, minute: mi, src: m[0] });
+  }
+
+  if(!cands.length) return null;
+  cands.sort((a, b) => a.idx - b.idx);
+
+  const c = cands[0];
+  let period = '';
+  const seg = text.slice(Math.max(0, c.idx - 8), c.idx);
+  const found = seg.match(new RegExp(PERIOD_SRC, 'g'));
+  if(found && found.length) period = found[found.length - 1];
+  if(!period){
+    const all = text.match(new RegExp(PERIOD_SRC, 'g'));
+    if(all && all.length === 1) period = all[0];
+  }
+
+  const hour = applyPeriod(c.hour, period);
+  if(hour > 23 || c.minute > 59) return null;
+  return { hour: hour, minute: c.minute, period: period, src: c.src, ambiguous: (!period && hour <= 7) };
+}
+
+/* ---------------- 地点识别 ---------------- */
+const PLACE_SUFFIX = '会议室|教室|报告厅|礼堂|多功能厅|音乐厅|图书馆|体育馆|活动中心|会议中心|学生中心|食堂|广场|大厅|门口|大门|教学楼|办公楼|实验楼|行政楼|学院楼|综合楼|宿舍楼|校区|学院|大厦|咖啡厅|剧场|展厅|操场|篮球场|中心|楼|厅|馆|室';
+
+function stripTimeWords(s){
+  return String(s || '')
+    .replace(/(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/g, ' ')
+    .replace(/(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]/g, ' ')
+    .replace(/(下|这|本|上)?\s*(?:周|星期|礼拜)\s*[一二三四五六日天]/g, ' ')
+    .replace(/(大后天|后天|明天|明日|今天|今日|今晚|今早)/g, ' ')
+    .replace(/(凌晨|清晨|早上|早晨|上午|中午|午后|下午|傍晚|晚上|晚间|夜里)/g, ' ')
+    .replace(/([0-9]{1,2}|[一二三四五六七八九十]{1,3})\s*(?::|点)\s*([0-9]{1,2}|半|[一二三四五六七八九十]{1,3})?\s*分?/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleanPlace(s){
+  let t = stripTimeWords(s);
+  t = t.replace(/^(地点|地址|场地|会场|会议地点|活动地点|集合地点|培训地点|请到|请于|在|于|到|是|为)\s*/,'')
+         .replace(/[\s:：]+/g,' ');
+  const cut = t.replace(/(召开|举行|举办|集合|开会|进行|签到|开始|报名).*$/,'');
+  t = (cut !== t ? cut : t)
+    .replace(/^[\s\-—、,，。；;]+|[\s\-—、,，。；;]+$/g,'')
+    .trim();
+  return t;
+}
+
+function findPlace(text){
+  let m = text.match(/(?:地点|地址|场地|会场|举办地点|集合地点|培训地点)\s*:?\s*([^\n,;。、.]{2,30})/);
+  if(m){
+    const v = cleanPlace(m[1].split(' ')[0]);
+    if(v && v.length >= 2) return v;
+  }
+  m = text.match(new RegExp('(?:在|于|到|请到)\\s*([\\u4e00-\\u9fa5A-Za-z0-9]{1,22}(?:' + PLACE_SUFFIX + ')(?:\\s*[0-9]{1,4}\\s*(?:教室|室|号)?)?)'));
+  if(m){ const v = cleanPlace(m[1]); if(v && v.length >= 2) return v; }
+
+  // 「工学馆325」「博学楼302教室」这种：建筑名 + 房间号，句子里没有"在/于"也能认出来
+  m = text.match(/([\u4e00-\u9fa5]{1,10}(?:馆|楼|院|中心|大厦|校区|堂)(?:的)?\s*[0-9]{1,4}\s*(?:教室|室|号)?)/);
+  if(m){ const v = cleanPlace(m[1]); if(v && v.length >= 2) return v; }
+
+  // 兜底：只认后缀词本身（最多带 4 个汉字的建筑名），再剥掉粘连的时间字，防止把长句拼成假地点
+  m = text.match(new RegExp('([\\u4e00-\\u9fa5]{0,4}(?:会议室|报告厅|教室|礼堂|图书馆|体育馆|活动中心|食堂|广场|展厅))'));
+  if(m){
+    let v = cleanPlace(m[1]);
+    for(let i = 0; i < 3; i++){
+      const nv = v
+        .replace(/^(?:今天|明天|后天|大后天|上午|下午|中午|晚上|早上|凌晨|周[一二三四五六日天]|[一二三四五六日天])/,'')
+        .replace(/^(?:点|时|号)/,'');
+      if(nv === v) break;
+      v = nv;
+    }
+    if(v.length >= 2) return v;
+  }
+  if(/腾讯会议|钉钉会议|Zoom|视频会议|线上会议/.test(text)) return '线上会议';
+  return '';
+}
+
+/* ---------------- 标题识别 ---------------- */
+function cleanTitle(s){
+  return String(s || '')
+    .replace(/^(关于|有关)\s*/,'')
+    .replace(/^(召开|举行|举办|开展|组织|进行|参加|参与|请于|请|麻烦|在|于)\s*/,'')
+    .replace(/[的]\s*(通知|公告|安排)$/,'')
+    .replace(/^(通知|公告)\s*:/,'')
+    .replace(/[\s]*的$/,'')
+    .replace(/^[\s\-—、,，。；;:【】\[\]《》「」]+|[\s\-—、,，。；;:【】\[\]《》「」]+$/g,'')
+    .trim();
+}
+
+const TITLE_NOUN = new RegExp('([\\u4e00-\\u9fa5A-Za-z0-9]{0,12}(?:会议|讲座|培训|活动|沙龙|宣讲会|面试|答辩|例会|大会|仪式|分享会|动员会|班会|考试|见面会|团建|聚餐|座谈|论坛|路演|报名|开会))');
+
+function stripTimePlace(s){
+  let t = stripTimeWords(s);
+  t = t.replace(/(?:地点|地址|场地|会场)[\s:：]*[^\s，。；;]{1,22}/g, ' ');
+  const ACT = '召开|举行|举办|开展|组织|进行|开会|签到|集合|面试|聚餐|值班|报名|开始|培训|讲座|活动';
+  t = t.replace(new RegExp('(?:在|于|到|请到)[^，。；;]{0,24}?(?=' + ACT + ')','g'), ' ');
+  t = t.replace(new RegExp('(?:在|于|到)[^，。；;]{0,24}?(?:' + PLACE_SUFFIX + ')[^，。；;]{0,8}','g'), ' ');
+  return t.replace(/\s+/g, ' ').trim();
+}
+
+function findTitle(text){
+  const m0 = text.match(/关于\s*[《「]?([^《》「」\n,;。]{2,40})[》」]?\s*的?通知/);
+  if(m0){
+    const t = cleanTitle(m0[1]);
+    if(t.length >= 2) return t.slice(0, 26);
+  }
+  const clauses = text.split(/[\n。！!？?；;，,、]+/).map(function(s){ return s.trim(); }).filter(Boolean);
+
+  for(const c of clauses){
+    const clean = stripTimePlace(c);
+    if(!clean) continue;
+    const m = clean.match(TITLE_NOUN);
+    if(m){
+      const t = cleanTitle(m[1]);
+      if(t.length >= 2) return t.slice(0, 26);
+    }
+  }
+  for(const c of clauses){
+    const clean = stripTimePlace(c);
+    if(clean.length < 2) continue;
+    if(/^(各位|大家|同学|亲们|通知|提醒|注意|麻烦|温馨|另|补充)/.test(clean)) continue;
+    const t = cleanTitle(clean);
+    if(t.length >= 2) return t.slice(0, 24);
+  }
+  return '';
+}
+
+/* ---------------- 总解析 ---------------- */
+function parseNotice(raw){
+  const text = normalize(raw);
+  const now = new Date();
+  const dInfo = findDate(text, now);
+  const tInfo = findTime(text);
+  const place = findPlace(text);
+  const title = findTitle(text);
+
+  let day = dInfo ? new Date(dInfo.date) : new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  let hour = tInfo ? tInfo.hour : 9;
+  let minute = tInfo ? tInfo.minute : 0;
+  let dt = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute, 0, 0);
+  if(!dInfo && dt.getTime() < now.getTime()) dt = new Date(dt.getTime() + 86400000);
+
+  return {
+    title: title,
+    place: place,
+    dt: dt,
+    hasDate: !!dInfo,
+    dateLabel: dInfo ? dInfo.label : '',
+    hasTime: !!tInfo,
+    timeLabel: tInfo ? (pad2(tInfo.hour) + ':' + pad2(tInfo.minute)) : '',
+    ambiguous: !!(tInfo && tInfo.ambiguous)
+  };
+}
+
+/* ---------------- 表单 ---------------- */
+function fillForm(r){
+  $('#fTitle').value = r.title || '';
+  $('#fPlace').value = r.place || '';
+  $('#fTime').value = toLocalInput(r.dt.getTime());
+
+  const box = $('#parseResult');
+  const rows = [];
+  if(r.hasDate) rows.push('<div class="line"><span class="ok">✓</span><span class="k">日期</span><span>' + esc(r.dateLabel) + '</span></div>');
+  else rows.push('<div class="line"><span class="warn">!</span><span class="k">日期</span><span class="warn">没找到明确日期，先按今天算，请核对</span></div>');
+
+  if(r.hasTime){
+    rows.push('<div class="line"><span class="ok">✓</span><span class="k">时间</span><span>' + r.timeLabel + (r.ambiguous ? ' <span class="warn">（没写上午/下午，请确认）</span>' : '') + '</span></div>');
+  } else {
+    rows.push('<div class="line"><span class="warn">!</span><span class="k">时间</span><span class="warn">没找到具体时刻，先填 09:00，请改一下</span></div>');
+  }
+
+  if(r.place) rows.push('<div class="line"><span class="ok">✓</span><span class="k">地点</span><span>' + esc(r.place) + '</span></div>');
+  else rows.push('<div class="line"><span class="warn">!</span><span class="k">地点</span><span class="warn">没找到地点，可以手动填</span></div>');
+
+  rows.push('<div class="line" style="margin-top:4px"><span class="k">最终</span><span><b>' + fmtWhen(r.dt.getTime()) + '</b></span></div>');
+
+  if(r.dt.getTime() < Date.now() - 60000){
+    rows.push('<div class="line"><span class="warn">!</span><span class="k">提示</span><span class="warn">这个时间已经过去了（可能是旧通知），请确认要不要改到未来</span></div>');
+  }
+
+  box.innerHTML = rows.join('');
+  box.classList.add('on');
+}
+
+function runParse(){
+  const raw = $('#txtNotice').value;
+  if(!raw || !raw.trim()){
+    setStatus('先把通知粘贴进来，或者上传截图', true);
+    return;
+  }
+  const r = parseNotice(raw);
+  fillForm(r);
+  setStatus('识别完成。下面的信息可以直接改，确认后点「加入日程」。');
+}
+
+/* ---------------- 文件读取 ---------------- */
+async function readAnyFile(file){
+  const name = (file.name || '').toLowerCase();
+  if(file.type && file.type.indexOf('image/') === 0) return await ocrImage(file);
+  if(/\.(txt|md|csv)$/.test(name)) return await file.text();
+  if(name.endsWith('.docx')) return await readDocx(file);
+  if(name.endsWith('.pdf')) return await readPdf(file);
+  if(name.endsWith('.doc')) throw new Error('这是旧版 .doc 格式，请在 Word 里另存为 .docx，或直接复制文字粘贴');
+  throw new Error('暂不支持这种格式，可以复制文字粘贴到输入框');
+}
+
+async function ocrImage(file){
+  if(typeof Tesseract === 'undefined') throw new Error('图片识别引擎没加载成功（可能是没联网），请把文字复制粘贴到输入框');
+  const res = await Tesseract.recognize(file, 'chi_sim', {
+    logger: function(m){
+      if(m.status === 'recognizing text'){
+        setStatus('正在识别图片文字… ' + Math.round((m.progress || 0) * 100) + '%');
+      } else if(m.status === 'loading language traineddata'){
+        setStatus('正在下载中文识别模型（首次使用需要十几 MB，请稍等）…');
+      } else if(m.status === 'initializing api'){
+        setStatus('正在准备识别引擎…');
+      }
+    }
+  });
+  let txt = (res && res.data && res.data.text) || '';
+  txt = txt.replace(/[ \t]+/g, ' ').replace(/\n{2,}/g, '\n').trim();
+  if(!txt) throw new Error('图片里没识别出文字，可能不够清晰，试试截更清楚的图');
+  return txt;
+}
+
+async function readDocx(file){
+  if(typeof JSZip === 'undefined') throw new Error('文档解析组件没加载成功（可能是没联网），请直接复制文字粘贴');
+  const zip = await JSZip.loadAsync(file);
+  const entry = zip.file('word/document.xml');
+  if(!entry) throw new Error('这个 docx 结构不认识，请直接复制文字粘贴');
+  const xml = await entry.async('string');
+  const segs = xml.split(/<w:p[\s>]/).slice(1);
+  const out = segs.map(function(seg){
+    const parts = [];
+    const re = /<w:t[^>]*>([^<]*)<\/w:t>/g;
+    let m;
+    while((m = re.exec(seg)) !== null) parts.push(m[1]);
+    return parts.join('');
+  }).filter(function(s){ return s.trim().length > 0; });
+  const text = out.join('\n')
+    .replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,'&');
+  if(!text.trim()) throw new Error('文档里没读到文字');
+  return text;
+}
+
+async function readPdf(file){
+  let pdfjs;
+  try{
+    pdfjs = await import('https://fastly.jsdelivr.net/npm/pdfjs-dist@4.2.67/build/pdf.min.mjs');
+  }catch(e){ throw new Error('PDF 解析组件加载失败（可能没联网），请直接复制文字粘贴'); }
+  try{
+    pdfjs.GlobalWorkerOptions.workerSrc = 'https://fastly.jsdelivr.net/npm/pdfjs-dist@4.2.67/build/pdf.worker.min.mjs';
+    const buf = await file.arrayBuffer();
+    const pdf = await pdfjs.getDocument({ data: buf }).promise;
+    const pages = Math.min(pdf.numPages, 12);
+    const chunks = [];
+    for(let i = 1; i <= pages; i++){
+      const page = await pdf.getPage(i);
+      const tc = await page.getTextContent();
+      chunks.push(tc.items.map(function(x){ return x.str; }).join(' '));
+    }
+    const text = chunks.join('\n').trim();
+    if(!text) throw new Error('这个 PDF 没有文字层（可能是扫描件），请截图后用「上传图片」识别');
+    return text;
+  }catch(e){
+    throw new Error(e && e.message ? e.message : 'PDF 读取失败，请直接复制文字粘贴');
+  }
+}
+
+async function handleFiles(files){
+  const arr = Array.from(files || []);
+  if(!arr.length) return;
+  const texts = [];
+  for(const f of arr){
+    setStatus('正在读取「' + f.name + '」…');
+    try{
+      const t = await readAnyFile(f);
+      if(t && t.trim()) texts.push(t.trim());
+    }catch(err){
+      setStatus('「' + f.name + '」没能读取：' + (err && err.message ? err.message : '未知错误'), true);
+    }
+  }
+  if(!texts.length) return;
+  const joined = texts.join('\n\n');
+  const cur = $('#txtNotice').value.trim();
+  $('#txtNotice').value = cur ? (cur + '\n\n' + joined) : joined;
+  runParse();
+  setStatus('已读取 ' + texts.length + ' 个文件，并自动识别了时间地点。识别结果可能有错字，请核对。');
+}
+
+/* ---------------- 数据存取 ---------------- */
+let items = loadItems();
+
+function loadItems(){
+  try{
+    const raw = localStorage.getItem(STORE_KEY);
+    if(!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.filter(function(x){ return x && typeof x.startAt === 'number'; }) : [];
+  }catch(e){ return []; }
+}
+function saveItems(){
+  try{ localStorage.setItem(STORE_KEY, JSON.stringify(items)); }catch(e){}
+}
+
+/* ---------------- 列表渲染 ---------------- */
+function renderList(){
+  const box = $('#list');
+  const live = items.filter(function(i){ return !i.done; }).length;
+  $('#listCount').textContent = items.length ? ('共 ' + items.length + ' 条，待办 ' + live + ' 条') : '';
+
+  if(!items.length){
+    box.innerHTML = '<div class="empty"><span class="big">🗓</span>还没有日程<br><span style="font-size:12px">粘贴一段通知，或者直接在上面填表添加</span></div>';
+    return;
+  }
+
+  const sorted = items.slice().sort(function(a, b){ return a.startAt - b.startAt; });
+  const now = Date.now();
+
+  box.innerHTML = sorted.map(function(it){
+    const d = new Date(it.startAt);
+    const past = (it.startAt < now - 60000) || it.done;
+    const cd = it.done ? '' : countdown(it.startAt);
+    const leadTxt = it.lead > 0 ? ('提前 ' + (it.lead >= 1440 ? '1 天' : (it.lead >= 60 ? (it.lead / 60) + ' 小时' : it.lead + ' 分钟')) + '提醒') : '准时提醒';
+    let badge = '';
+    if(it.done) badge = '<span class="badge done">已完成</span>';
+    else if(cd){
+      const soon = (it.startAt - now) < 3600000;
+      badge = '<span class="badge' + (soon ? ' now' : '') + '">' + cd + '</span>';
+    }
+    return '<div class="item' + (past ? ' past' : '') + '">'
+      + '<div class="when"><div class="d">' + (d.getMonth()+1) + '/' + d.getDate() + '</div>'
+      + '<div class="t">' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + '</div>'
+      + '<div class="w">' + WEEK[d.getDay()] + '</div></div>'
+      + '<div class="body">'
+      + '<p class="ttl">' + esc(it.title) + badge + '</p>'
+      + '<div class="meta">' + (it.place ? '📍 ' + esc(it.place) : '地点未填') + ' · ' + leadTxt + '</div>'
+      + '<div class="acts">'
+      + (it.done ? '<button class="btn ghost tiny" data-act="undo" data-id="' + it.id + '">撤销完成</button>'
+                : '<button class="btn ghost tiny" data-act="done" data-id="' + it.id + '">完成</button>')
+      + '<button class="btn ghost tiny" data-act="edit" data-id="' + it.id + '">改时间</button>'
+      + '<button class="btn ghost tiny" data-act="del" data-id="' + it.id + '">删除</button>'
+      + '</div></div></div>';
+  }).join('');
+}
+
+/* ---------------- 添加日程 ---------------- */
+function addItem(){
+  const title = ($('#fTitle').value || '').trim() || '未命名日程';
+  const place = ($('#fPlace').value || '').trim();
+  const val = $('#fTime').value;
+  if(!val){ toast('先选一个开始时间'); $('#fTime').focus(); return; }
+
+  const startAt = new Date(val).getTime();
+  if(isNaN(startAt)){ toast('时间格式不对，请重新选'); return; }
+
+  const lead = parseInt($('#fLead').value, 10) || 0;
+  const methods = {
+    popup: $('#mPopup').checked,
+    sound: $('#mSound').checked,
+    notify: $('#mNotify').checked
+  };
+  if(!methods.popup && !methods.sound && !methods.notify){ toast('至少选一种提醒方式'); return; }
+
+  let pending = startAt - lead * 60000;
+  const now = Date.now();
+  if(pending < now) pending = now + 30000;
+
+  items.push({
+    id: uid(),
+    title: title,
+    place: place,
+    startAt: startAt,
+    lead: lead,
+    methods: methods,
+    pending: pending,
+    done: false,
+    createdAt: now
+  });
+  saveItems();
+  renderList();
+
+  // 清掉输入，方便接着加下一条
+  $('#fTitle').value = '';
+  $('#fPlace').value = '';
+  $('#txtNotice').value = '';
+  $('#parseResult').classList.remove('on');
+  setStatus('已加入「' + title + '」，' + fmtWhen(startAt) + '，' + (lead > 0 ? '提前 ' + lead + ' 分钟' : '准时') + '提醒。');
+  toast('已加入日程 ✓');
+  ensureAudio();
+}
+
+/* ---------------- 声音 ---------------- */
+let audioCtx = null;
+function ensureAudio(){
+  try{
+    if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if(audioCtx.state === 'suspended') audioCtx.resume();
+  }catch(e){}
+}
+function playChime(){
+  try{
+    ensureAudio();
+    if(!audioCtx) return;
+    const t0 = audioCtx.currentTime;
+    [0, 0.34, 0.68].forEach(function(off, i){
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.type = 'sine';
+      o.frequency.value = (i % 2 === 0) ? 880 : 1046;
+      g.gain.setValueAtTime(0.0001, t0 + off);
+      g.gain.linearRampToValueAtTime(0.16, t0 + off + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + off + 0.3);
+      o.connect(g);
+      g.connect(audioCtx.destination);
+      o.start(t0 + off);
+      o.stop(t0 + off + 0.32);
+    });
+  }catch(e){}
+}
+
+/* ---------------- 系统通知 ---------------- */
+function sysNotify(it){
+  if(!('Notification' in window) || Notification.permission !== 'granted') return;
+  try{
+    const d = new Date(it.startAt);
+    new Notification('⏰ 日程提醒', {
+      body: pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + '  ' + it.title + (it.place ? ' · ' + it.place : ''),
+      tag: it.id
+    });
+  }catch(e){}
+}
+async function askPermission(){
+  if(!('Notification' in window)){
+    toast('这个浏览器不支持系统通知，页面弹窗提醒依然可用');
+    return;
+  }
+  try{
+    const p = await Notification.requestPermission();
+    if(p === 'granted') toast('系统通知已开启 ✓');
+    else if(p === 'denied') toast('系统通知被拒绝，可在浏览器地址栏的站点设置里重新允许');
+    else toast('还没授权，可以再点一次');
+  }catch(e){
+    toast('这个环境不支持系统通知，用页面弹窗也能提醒');
+  }
+}
+
+/* ---------------- 提醒弹窗队列 ---------------- */
+let alarmQueue = [];
+let alarmOpen = false;
+let flashTimer = null;
+let currentAlarm = null;
+
+function enqueueAlarm(it){
+  alarmQueue.push(it);
+  if(!alarmOpen) nextAlarm();
+}
+function nextAlarm(){
+  const it = alarmQueue.shift();
+  if(!it){
+    alarmOpen = false;
+    currentAlarm = null;
+    $('#alarmMask').hidden = true;
+    stopFlash();
+    return;
+  }
+  alarmOpen = true;
+  currentAlarm = it;
+  $('#alarmTitle').textContent = it.title;
+  $('#alarmMeta').textContent = fmtWhen(it.startAt) + (it.place ? ' · ' + it.place : '');
+  $('#alarmMask').hidden = false;
+  startFlash();
+}
+function startFlash(){
+  stopFlash();
+  const orig = '小日程 · 通知变提醒';
+  let on = false;
+  flashTimer = setInterval(function(){
+    on = !on;
+    document.title = on ? '⏰ 日程提醒！' : orig;
+  }, 800);
+}
+function stopFlash(){
+  if(flashTimer){ clearInterval(flashTimer); flashTimer = null; }
+  document.title = '小日程 · 通知变提醒';
+}
+
+function fire(it){
+  it.pending = null;
+  if(it.methods && it.methods.sound) playChime();
+  if(it.methods && it.methods.notify) sysNotify(it);
+  if(it.methods && it.methods.popup) enqueueAlarm(it);
+  else toast('⏰ ' + it.title + '（' + fmtWhen(it.startAt) + '）');
+  saveItems();
+  renderList();
+}
+
+/* ---------------- 定时检查 ---------------- */
+function tick(){
+  const now = Date.now();
+  let changed = false;
+  items.forEach(function(it){
+    if(it.done) return;
+    if(!it.pending) return;
+    if(now >= it.pending && now <= it.startAt + 30 * 60000){
+      fire(it);
+      changed = true;
+    }
+  });
+  if(changed){ saveItems(); renderList(); }
+}
+
+/* ---------------- 导出日历 ---------------- */
+function icsUTC(ts){
+  const d = new Date(ts);
+  return d.getUTCFullYear() + pad2(d.getUTCMonth()+1) + pad2(d.getUTCDate())
+    + 'T' + pad2(d.getUTCHours()) + pad2(d.getUTCMinutes()) + '00Z';
+}
+function icsEsc(s){
+  return String(s == null ? '' : s)
+    .replace(/\\/g, '\\\\')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,')
+    .replace(/\n/g, '\\n');
+}
+function exportICS(){
+  const list = items.filter(function(i){ return !i.done; }).sort(function(a, b){ return a.startAt - b.startAt; });
+  if(!list.length){ toast('还没有待办日程可以导出'); return; }
+
+  const L = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//XiaoRiCheng//CN','CALSCALE:GREGORIAN','METHOD:PUBLISH'];
+  list.forEach(function(it){
+    L.push('BEGIN:VEVENT');
+    L.push('UID:' + it.id + '@xiaoricheng');
+    L.push('DTSTAMP:' + icsUTC(Date.now()));
+    L.push('DTSTART:' + icsUTC(it.startAt));
+    L.push('DTEND:' + icsUTC(it.startAt + 3600000));
+    L.push('SUMMARY:' + icsEsc(it.title));
+    if(it.place) L.push('LOCATION:' + icsEsc(it.place));
+    L.push('BEGIN:VALARM');
+    L.push('TRIGGER:' + (it.lead > 0 ? ('-PT' + it.lead + 'M') : 'PT0M'));
+    L.push('ACTION:DISPLAY');
+    L.push('DESCRIPTION:' + icsEsc('日程提醒：' + it.title));
+    L.push('END:VALARM');
+    L.push('END:VEVENT');
+  });
+  L.push('END:VCALENDAR');
+
+  const text = L.join('\r\n');
+  const blob = new Blob(['\ufeff' + text], { type: 'text/calendar;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = '我的日程_' + new Date().getFullYear() + pad2(new Date().getMonth()+1) + pad2(new Date().getDate()) + '.ics';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  toast('已导出 ' + list.length + ' 条日程，发给手机打开即可导入');
+}
+
+/* ---------------- 事件绑定 ---------------- */
+$('#btnExtract').addEventListener('click', runParse);
+$('#btnClearText').addEventListener('click', function(){
+  $('#txtNotice').value = '';
+  $('#parseResult').classList.remove('on');
+  setStatus('');
+});
+$('#btnPick').addEventListener('click', function(){ $('#fileInput').click(); });
+$('#fileInput').addEventListener('change', function(e){
+  handleFiles(e.target.files);
+  e.target.value = '';
+});
+
+let parseTimer = null;
+$('#txtNotice').addEventListener('input', function(){
+  clearTimeout(parseTimer);
+  const v = $('#txtNotice').value;
+  if(v.trim().length < 8) return;
+  parseTimer = setTimeout(runParse, 700);
+});
+
+$('#btnAdd').addEventListener('click', addItem);
+$('#fTime').addEventListener('keydown', function(e){ if(e.key === 'Enter') addItem(); });
+
+$('#list').addEventListener('click', function(e){
+  const btn = e.target.closest('button[data-act]');
+  if(!btn) return;
+  const id = btn.getAttribute('data-id');
+  const act = btn.getAttribute('data-act');
+  const it = items.find(function(x){ return x.id === id; });
+  if(!it) return;
+
+  if(act === 'done'){
+    it.done = true;
+    it.pending = null;
+    toast('已标记完成');
+  } else if(act === 'undo'){
+    it.done = false;
+    const startAt = it.startAt;
+    const lead = it.lead || 0;
+    let pending = startAt - lead * 60000;
+    if(pending <= Date.now()) pending = Date.now() + 30000;
+    it.pending = pending;
+    toast('已撤销');
+  } else if(act === 'del'){
+    items = items.filter(function(x){ return x.id !== id; });
+    toast('已删除');
+  } else if(act === 'edit'){
+    $('#fTitle').value = it.title;
+    $('#fPlace').value = it.place || '';
+    $('#fTime').value = toLocalInput(it.startAt);
+    $('#fLead').value = String(it.lead || 0);
+    $('#mPopup').checked = !!it.methods.popup;
+    $('#mSound').checked = !!it.methods.sound;
+    $('#mNotify').checked = !!it.methods.notify;
+    items = items.filter(function(x){ return x.id !== id; });
+    toast('已载入到上面，改完再点「加入日程」');
+    document.querySelector('.card h2').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  saveItems();
+  renderList();
+});
+
+$('#btnIcs').addEventListener('click', exportICS);
+$('#btnClearPast').addEventListener('click', function(){
+  const now = Date.now();
+  const before = items.length;
+  items = items.filter(function(i){ return i.done || i.startAt > now - 3600000; });
+  saveItems();
+  renderList();
+  toast(before === items.length ? '没有已过期的日程' : '已清理 ' + (before - items.length) + ' 条');
+});
+
+$('#btnPermission').addEventListener('click', askPermission);
+
+$('#alarmOk').addEventListener('click', nextAlarm);
+$('#alarmSnooze5').addEventListener('click', function(){
+  if(currentAlarm) currentAlarm.pending = Date.now() + 5 * 60000;
+  saveItems();
+  nextAlarm();
+});
+$('#alarmSnooze15').addEventListener('click', function(){
+  if(currentAlarm) currentAlarm.pending = Date.now() + 15 * 60000;
+  saveItems();
+  nextAlarm();
+});
+
+document.addEventListener('click', function(e){
+  if(e.target.closest('.btn')) ensureAudio();
+}, true);
+
+/* ---------------- 启动 ---------------- */
+renderList();
+tick();
+setInterval(tick, 10000);
+setInterval(renderList, 60000);
+
+// 默认时间：今天之后的时间，避免一打开就是过去
+(function initTime(){
+  const now = new Date();
+  const d = new Date(now.getTime() + 3600000);
+  d.setMinutes(0, 0, 0);
+  $('#fTime').value = toLocalInput(d.getTime());
+})();
+</script>
+</body>
+</html>
